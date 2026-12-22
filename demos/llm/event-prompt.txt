@@ -1,0 +1,1 @@
+When and where can we try the other teams’ games? Use get_event and answer in one sentence.

@@ -1,0 +1,845 @@
+\documentclass[9pt]{beamer}
+\mode<presentation>
+
+\usetheme{Madrid}
+\usecolortheme[RGB={0,100,50}]{structure}
+\usefonttheme{structurebold}
+\setbeamercovered{invisible}
+
+\usepackage{fontspec}
+\tracinglostchars=3\relax
+\usepackage{booktabs}
+\usepackage{tikz}
+\AtBeginEnvironment{verbatim}{\small}
+
+\title[Informatika - AI modely]{Informatika - jak fungují AI modely?}
+\author[]{\textbf{\Large Dan Rod}}
+\date{}
+
+\begin{document}
+
+\frame[plain]{\titlepage}
+
+\begin{frame}{Outline}
+    \tableofcontents
+\end{frame}
+
+\begin{frame}{Úvod}
+    \begin{block}{Co si dneska ukážeme?}
+        \begin{itemize}
+            \item Jak fungují modely, které generují text a obrázky?
+            \item Jak si takový model spustíme lokálně na vlastním notebooku?
+            \item Co všechno ovlivňuje, jak rychle nám odpoví?
+            \item \textbf{Nebojte se ptát se!}
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Na čem si to vyzkoušíme?}
+        Představte si, že jsme na \textbf{game jamu} - máme pár hodin na to, abychom v týmu vytvořili hru. Téma je \textbf{školní jídelna}.
+        \begin{enumerate}
+            \item V \textbf{Ollamě} spustíme jazykový model (LLM) a necháme si navrhnout finálního bosse a jeho útoky
+            \item Dáme modelu nástroj pro vyhledávání v programu game jamu. Kdy a kde si zahrajeme hry ostatních týmů?
+            \item V \textbf{ComfyUI} si pomocí difuzního modelu vygenerujeme grafiku do hry - třeba pixelartovou podobu bosse
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+\section{Co je LLM?}
+
+\begin{frame}{Chat, runtime, model}
+    \begin{block}{Komu vlastně píšeme, když chceme vymyslet bosse?}
+        \begin{itemize}
+            \item \textbf{Chat} - aplikace, ve které píšeme zprávy a vidíme historii
+            \item \textbf{Runtime} - načte model a provede výpočet (třeba Ollama)
+            \item \textbf{LLM} (Large Language Model) - velký jazykový model, třeba Qwen
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Training a inference}
+        \begin{itemize}
+            \item Při trénování (\textit{training}) se podle příkladů mění čísla v modelu - váhy
+            \item Při \textit{inference} model použije naučené váhy na náš vstup
+            \item Když přidáme zprávu do chatu, měníme vstup pro další výpočet
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Tokeny a kontext}
+    \begin{block}{Jak se z promptu stane odpověď?}
+        \begin{enumerate}
+            \item \textbf{Tokenizer} rozdělí text na tokeny - třeba slovo, kus slova nebo interpunkci
+            \item Model spočítá skóre pro každý možný další token
+            \item Runtime vybere token, přidá ho do kontextu a výpočet zopakuje
+        \end{enumerate}
+    \end{block}
+    \pause
+    \begin{block}{Context window}
+        \begin{itemize}
+            \item Omezené místo na vstup i generovaný výstup
+            \item Patří sem třeba historie chatu, instrukce aplikace a výsledky nástrojů
+            \item Jak model ví, koho před chvílí navrhl jako bosse?
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Input embeddings - co dostane transformer na vstupu?}
+    \begin{block}{Co po sobě nechá boss, když ho porazíme?}
+        \centering
+        \texttt{The boss drops \ldots}
+        \qquad
+        $X = \begin{pmatrix}
+            0{,}2 & 0{,}1 \\
+            0{,}8 & -0{,}3 \\
+            0{,}4 & 0{,}6
+        \end{pmatrix}
+        \begin{matrix}
+            \leftarrow \text{The} \\
+            \leftarrow \text{boss} \\
+            \leftarrow \text{drops}
+        \end{matrix}$
+    \end{block}
+    \begin{itemize}
+        \item V tabulce \textbf{embeddingů} má každý token ze slovníku svůj naučený vektor
+        \item Vybereme tři vektory v pořadí, v jakém jdou tokeny za sebou. Matice $X$ je \textbf{vstup do první vrstvy transformeru}
+        \item Pro jednoduchost má každé slovo jeden token a každý vektor dvě čísla. Čísla jsme si vymysleli
+    \end{itemize}
+    \pause
+    \begin{block}{Jaký token přijde za \textit{drops}?}
+        Náš model má ve slovníku jen pět tokenů - \texttt{The}, \texttt{boss}, \texttt{drops}, \texttt{loot} a \texttt{coins}. K předpovědi použijeme poslední řádek. Jak do něj dostaneme informaci o tom, že před \textit{drops} stojí \textit{boss}?
+    \end{block}
+\end{frame}
+
+\begin{frame}{Self-attention - z jednoho vektoru uděláme tři}
+    \begin{block}{Co už máme, když spustíme model?}
+        Z promptu máme matici $X$. V modelu máme pro jednu \textbf{attention head} tři matice vah $W_Q$, $W_K$ a $W_V$. Model se je naučil při trénování. Při generování textu se tyto matice nemění.
+    \end{block}
+    \begin{center}
+        \begin{tabular}{lll}
+            \textbf{Query} & $Q = XW_Q$ & Co hledám? \\
+            \textbf{Key} & $K = XW_K$ & Podle čeho mě ostatní najdou? \\
+            \textbf{Value} & $V = XW_V$ & Jakou informaci předám dál?
+        \end{tabular}
+    \end{center}
+    \pause
+    \begin{block}{Zkusíme si to pro \textit{The boss drops}}
+        \[
+            \underbrace{\begin{pmatrix}
+                0{,}2 & 0{,}1 \\
+                0{,}8 & -0{,}3 \\
+                0{,}4 & 0{,}6
+            \end{pmatrix}}_{X\ (3\times 2)}
+            \qquad
+            \underbrace{\begin{pmatrix}1\\1\end{pmatrix}}_{W_Q\ (2\times 1)}
+            \qquad
+            \underbrace{\begin{pmatrix}3\\0\end{pmatrix}}_{W_K\ (2\times 1)}
+            \qquad
+            \underbrace{\begin{pmatrix}1\\-1\end{pmatrix}}_{W_V\ (2\times 1)}
+        \]
+        Matice $Q$, $K$ a $V$ mají v našem příkladu každá rozměr $3 \times 1$.
+        \par
+        Pro \textit{drops} máme $(0{,}4\,;\,0{,}6)$. Jeho query je tedy $0{,}4 \cdot 1 + 0{,}6 \cdot 1 = 1$.
+    \end{block}
+\end{frame}
+
+\begin{frame}{Self-attention - které tokeny jsou pro \textit{drops} důležité?}
+    \begin{block}{Porovnáme query pro \textit{drops} s každým key}
+        Každý token vidí sebe a předchozí tokeny. Skóre spočítáme skalárním součinem. Funkce \textbf{softmax} převede skóre na váhy, které mají dohromady součet 1.
+        \begin{center}
+            \begin{tabular}{lccccc}
+                \toprule
+                Token & $Q$ & $K$ & $V$ & Skóre pro \textit{drops} & Váha (softmax) \\
+                \midrule
+                The & $0{,}3$ & $0{,}6$ & $0{,}1$ & $1 \cdot 0{,}6$ & $11{,}3\,\%$ \\
+                boss & $0{,}5$ & $2{,}4$ & $1{,}1$ & $1 \cdot 2{,}4$ & $\mathbf{68{,}2\,\%}$ \\
+                drops & $\alert{1}$ & $1{,}2$ & $-0{,}2$ & $1 \cdot 1{,}2$ & $20{,}5\,\%$ \\
+                \bottomrule
+            \end{tabular}
+        \end{center}
+        Výstup pro \textit{drops} je vážený průměr hodnot ze sloupce $V$.
+        \[
+            0{,}113 \cdot 0{,}1 + 0{,}682 \cdot 1{,}1 + 0{,}205 \cdot (-0{,}2) \approx \mathbf{0{,}72}
+        \]
+    \end{block}
+    \pause
+    \begin{block}{Co znamená těch 68{,}2\,\%?}
+        Takovou váhu má \textit{boss} ve výpočtu pro \textit{drops}. Zatím jsme pracovali jen se třemi tokeny na vstupu. Teď potřebujeme skóre pro všech pět tokenů ve slovníku.
+    \end{block}
+\end{frame}
+
+\begin{frame}{Co bude následovat po \textit{The boss drops}?}
+    \begin{block}{Od výstupu poslední vrstvy ke skóre pro každý token}
+        V našem malém modelu použijeme rovnou výstup jedné attention head pro \textit{drops}. Vynásobíme ho naučenou výstupní maticí $W_{\mathrm{out}}$.
+        \[
+            0{,}72 \cdot \underbrace{\begin{pmatrix}0 & -1 & -2 & 3 & 2\end{pmatrix}}_{W_{\mathrm{out}}\ (1\times 5)}
+        \]
+        \centering
+        \begin{tabular}{lccccc}
+            \toprule
+            & \texttt{The} & \texttt{boss} & \texttt{drops} & \texttt{loot} & \texttt{coins} \\
+            \midrule
+            Skóre (logits) & $0$ & $-0{,}72$ & $-1{,}44$ & $2{,}16$ & $1{,}44$ \\
+            Softmax & $6{,}8\,\%$ & $3{,}3\,\%$ & $1{,}6\,\%$ & $\mathbf{59{,}3\,\%}$ & $28{,}9\,\%$ \\
+            \bottomrule
+        \end{tabular}
+    \end{block}
+    \pause
+    \begin{block}{Teď už vybíráme další token}
+        Softmax tentokrát dává pravděpodobnosti pro celý slovník. Když vybereme token s nejvyšším skóre, dostaneme \texttt{The boss drops \alert{loot}}. Z jaké pozice budeme předpovídat další token?
+    \end{block}
+\end{frame}
+
+\begin{frame}{\href{https://arxiv.org/abs/1706.03762}{Attention Is All You Need}}
+    \centering
+    \begin{tikzpicture}[
+        box/.style={draw=structure.fg, rounded corners=2pt, fill=structure.fg!7,
+            minimum height=5.5mm, minimum width=32mm, font=\small},
+        flow/.style={->, >=stealth, thick, draw=structure.fg}]
+        \node (input) at (0,0) {Vstup do vrstvy $X$};
+        \draw[rounded corners=4pt, draw=structure.fg!55, dashed]
+            (-5.35,-0.46) rectangle (5.35,-4.58);
+        \node[anchor=west, fill=white, font=\scriptsize\bfseries, text=structure.fg]
+            at (-5.15,-0.46) {Jedna vrstva transformeru};
+        \node[box, minimum width=76mm] (concat) at (0,-2.14)
+            {Spojíme výstupy pro každý token (concat)};
+        \foreach \i/\x in {1/-3.4,2/0,3/3.4} {
+            \node[box, fill=structure.fg, text=white] (head\i) at (\x,-1.23)
+                {Attention head \i};
+            \draw[flow] (input.south) -- (0,-0.64) -| (head\i.north);
+            \draw[flow] (head\i.south) -- (\x,-1.865);
+        }
+        \node[box, minimum width=76mm] (projection) at (0,-3.04)
+            {Vynásobíme naučenou maticí $W_O$};
+        \node[box, minimum width=76mm] (rest) at (0,-3.97)
+            {Zbytek vrstvy (residual connections, MLP)};
+        \node (next) at (0,-4.98) {Vstup do další vrstvy};
+        \draw[flow] (concat) -- (projection);
+        \draw[flow] (projection) -- (rest);
+        \draw[flow] (rest) -- (next);
+    \end{tikzpicture}
+    \begin{block}{Multi-head attention - kterou hlavu model použije?}
+        \textbf{Všechny!} Dostanou stejný vstup a mohou počítat paralelně. Matice $W_O$ kombinuje jejich výstupy uvnitř vrstvy. Až po poslední vrstvě použijeme $W_{\mathrm{out}}$ pro výpočet skóre tokenů ve slovníku.
+    \end{block}
+\end{frame}
+
+\section{Spouštíme model lokálně}
+
+\begin{frame}[fragile]{Demo - Ollama}
+    \begin{block}{Ze shellu}
+\begin{verbatim}
+ollama serve   # v prvním terminálu
+ollama run qwen3:4b-q4_K_M --think=false # druhý terminál
+\end{verbatim}
+        \textit{Invent a final boss for a school cafeteria game.} Chat ukončíme přes \texttt{/bye}.
+    \end{block}
+    \pause
+    \begin{block}{Přes HTTP}
+\begin{verbatim}
+curl http://127.0.0.1:11434/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "model": "qwen3:4b-q4_K_M",
+  "messages": [{"role":"user",
+    "content":"Invent a final boss for a school cafeteria game."}],
+  "stream": false, "think": false,
+  "options": {"num_ctx":4096, "num_predict":100}
+}'
+\end{verbatim}
+        Odpověď najdeme v \texttt{message.content}. Co uvidíme, když nastavíme \texttt{"stream": true} a použijeme \texttt{curl -N}?
+    \end{block}
+\end{frame}
+
+\begin{frame}{Pamatuje si model, koho vymyslel?}
+    \begin{block}{V chatu}
+        \textbf{My}\quad Invent a final boss for a school cafeteria game.\\
+        \textbf{Chat}\quad The boss is a radioactive schnitzel.\\
+        \textbf{My}\quad Who is our final boss? Answer in one sentence.
+    \end{block}
+    \pause
+    \begin{block}{Přes API}
+        \begin{itemize}
+            \item Pošleme jen poslední zprávu. Co se stalo s řízkem?
+            \item Historii skládá aplikace. Do pole \texttt{messages} přidáme i první dvě zprávy.
+            \item Co když odpověď s rolí \texttt{assistant} napíšeme sami?
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - vlastní historie}
+    \begin{block}{Co pošleme modelu?}
+\begin{verbatim}
+curl http://127.0.0.1:11434/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "model": "qwen3:4b-q4_K_M",
+  "messages": [
+    {"role":"user",
+     "content":"Invent a final boss for a school cafeteria game."},
+    {"role":"assistant",
+     "content":"The boss is a radioactive schnitzel."},
+    {"role":"user",
+     "content":"Who is our final boss? Answer in one sentence."}
+  ],
+  "stream": false, "think": false,
+  "options": {"temperature":0, "num_ctx":4096, "num_predict":32}
+}'
+\end{verbatim}
+    \end{block}
+    Změníme „a radioactive schnitzel“ na „a Wi-Fi dumpling“. Poslední zprávu necháme stejnou.
+\end{frame}
+
+\section{Temperature, quantization a výkon}
+
+\begin{frame}{Temperature}
+    \begin{block}{Proč nám model na stejnou otázku může odpovědět pokaždé jinak?}
+        \begin{itemize}
+            \item \textbf{Nízká temperature} - větší šance pro nejlépe hodnocené tokeny
+            \item \textbf{Vyšší temperature} - rozdíly v pravděpodobnosti jsou menší, roste pestrost
+            \item V Ollamě \texttt{temperature = 0} vybírá token s nejvyšším skóre
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Demo - co řízek zařve před útokem?}
+        \begin{itemize}
+            \item V každém requestu popíšeme hru v roli \texttt{system}. V roli \texttt{user} zadáme úkol.
+            \item \textbf{Seed} určuje začátek posloupnosti náhodných čísel. Co udělá jeho změna při nulové temperature?
+            \item Měníme výběr tokenů. Výpočet skóre na jeden token stojí zhruba stejně, ale délka odpovědi se může změnit.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - temperature v API}
+    \begin{block}{Stejné zadání, dvě hodnoty temperature}
+\begin{verbatim}
+curl http://127.0.0.1:11434/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "model": "qwen3:4b-q4_K_M",
+  "messages": [{"role":"system",
+    "content":"In our game, the boss is a radioactive schnitzel."},
+    {"role":"user",
+     "content":"Write one funny battle cry. Max 5 words."}],
+  "stream": false, "think": false,
+  "options": {
+    "temperature": 0, "seed": 17,
+    "top_k": 40, "top_p": 0.95,
+    "num_ctx": 4096, "num_predict": 32
+  }
+}'
+\end{verbatim}
+    \end{block}
+    Změníme \texttt{temperature} na 0.9 a pro obě hodnoty zkusíme seedy 17, 29 a 42. \texttt{top\_k} a \texttt{top\_p} omezují výběr kandidátů na další token. \texttt{num\_predict} omezuje délku výstupu.
+    \par\smallskip\small Automatické opakování: \texttt{python3 demos/llm/demo.py temperature}
+\end{frame}
+
+\begin{frame}{Quantization - kolik bitů potřebujeme na jednu váhu?}
+    \begin{block}{Co vlastně ukládáme?}
+        \begin{itemize}
+            \item Váha je číslo, kterým model při výpočtu násobí vstup do vrstvy
+            \item Jeden \textbf{bit} je 0 nebo 1. Dvěma bity zapíšeme čtyři různé kódy.
+            \item Každému kódu přiřadíme jednu hodnotu. Jak uložíme váhu $0{,}32$?
+        \end{itemize}
+    \end{block}
+    \begin{center}
+        \begin{tikzpicture}[x=2.3cm]
+            \draw[gray] (-.25,0) -- (3.25,0);
+            \foreach \pos/\code/\val in {0/00/-0{,}75,1/01/-0{,}25,2/10/0{,}25,3/11/0{,}75}{
+                \fill[structure.fg] (\pos,0) circle (2pt);
+                \node[below] at (\pos,0) {$\val$};
+                \node[above] at (\pos,0) {\texttt{\code}};
+            }
+            \uncover<2->{
+                \draw[thick,->,structure.fg] (2.14,.65) node[above] {$0{,}32$} -- (2.14,.04);
+                \draw[thick,structure.fg] (2,0) circle (4pt);
+            }
+        \end{tikzpicture}
+    \end{center}
+    \pause
+    \begin{block}{Kvantizace}
+        Vybereme nejbližší hodnotu $0{,}25$ a uložíme kód \texttt{10}. Chyba je $0{,}07$. S více bity můžeme na stejný úsek osy přidat další body a zaokrouhlovat přesněji.
+    \end{block}
+\end{frame}
+
+\begin{frame}{Proč má jeden Qwen 8 GB a druhý jen 2{,}6 GB?}
+    \begin{block}{Co znamená \texttt{4b-q4\_K\_M}?}
+        \begin{itemize}
+            \item \textbf{4B} - v obou případech máme zhruba 4 miliardy parametrů
+            \item \textbf{FP16} - jedna váha zabere 16 bitů, tedy 2 bajty (1 bajt = 8 bitů)
+            \item \textbf{Q4} - na 4 bity se vejde $2^4 = 16$ kódů. Do jednoho bajtu se tak vejdou dvě váhy.
+        \end{itemize}
+        \begin{center}
+            \begin{tabular}{lcc}
+                \toprule
+                & Odhad pro samotné váhy & Velikost v \texttt{ollama list} \\
+                \midrule
+                FP16 & $4$ mld. $\times 2$ bajty $= 8$ GB & $\sim 8{,}1$ GB \\
+                Q4\_K\_M & $4$ mld. $\times 0{,}5$ bajtu $= 2$ GB & $\sim 2{,}6$ GB \\
+                \bottomrule
+            \end{tabular}
+        \end{center}
+    \end{block}
+    \pause
+    \begin{block}{Proč to nejsou přesně 2 GB?}
+        \textbf{Q4\_K\_M} ukládá i měřítka pro skupiny vah a některé váhy ponechá ve vyšší přesnosti. Při generování čteme méně dat, ale zaokrouhlení může změnit skóre tokenů i výslednou odpověď.
+    \end{block}
+\end{frame}
+
+\begin{frame}{Prefill, decode a čas do prvního tokenu}
+    \begin{block}{Jak dlouho si počkáme na seznam útoků?}
+        \begin{itemize}
+            \item \textbf{Prefill} - model zpracuje vstupní tokeny a připraví kontext pro generování
+            \item \textbf{Decode} - model generuje výstup postupně, token po tokenu
+            \item \textbf{KV cache} - uchovává část výpočtu pro předchozí tokeny, aby ji model mohl použít znovu
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Co měříme v demu?}
+        \begin{itemize}
+            \item \textit{Time to first token (TTFT)} - jak dlouho čekáme na začátek textu
+            \item \textit{Decode tokens/s} - jak rychle přibývá text potom
+            \item Stejný prompt a nastavení, váhy předem načtené, dvě varianty modelu
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - FP16 vs Q4}
+    \begin{block}{Stejný model, jiný formát vah}
+\begin{verbatim}
+curl http://127.0.0.1:11434/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "qwen3:4b-q4_K_M",
+    "messages": [{"role":"system",
+      "content":"In our game, the boss is a radioactive schnitzel."},
+      {"role":"user",
+       "content":"Invent 8 food-themed attacks. Names only."}],
+    "stream": false, "think": false,
+    "options": {"temperature":0, "seed":42,
+                "num_ctx":4096, "num_predict":128}
+  }'
+\end{verbatim}
+        \begin{itemize}
+            \item Změníme \texttt{model} na \texttt{qwen3:4b-fp16}
+            \item Decode v tokenech/s: \texttt{eval\_count} $\cdot 10^9$ / \texttt{eval\_duration}
+            \item Přes \texttt{ollama ps} zkontrolujeme, kde model běží
+        \end{itemize}
+    \end{block}
+    \small Delší zadání, měření TTFT, prefill a decode: \texttt{python3 demos/llm/demo.py benchmark}
+\end{frame}
+
+\begin{frame}{Vejde se to do paměti?}
+    \begin{block}{Co potřebujeme při inference?}
+        \begin{itemize}
+            \item Váhy, \textbf{KV cache} a pracovní buffery - víc než velikost souboru s modelem
+            \item KV cache roste s délkou kontextu a počtem souběžných requestů
+            \item GPU potřebuje k datům rychlý přístup - VRAM nebo \textit{unified memory}
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Když dojde rychlá paměť}
+        \begin{itemize}
+            \item Přesun části výpočtu nebo dat mimo GPU může snížit výkon
+            \item Když systém začne aktivně používat \textbf{swap}, sahá pro data na SSD
+            \item Menší model, kvantizace, kratší kontext a méně paralelních requestů snižují nároky
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Proč může být decode pomalý i bez swapu?}
+    \begin{block}{Memory bandwidth a cache locality}
+        \begin{itemize}
+            \item Při generování po jednom tokenu často znovu čteme velkou část vah
+            \item Váhy se celé obvykle nevejdou do rychlé \textbf{hardware cache}
+            \item \textbf{Cache locality} - pomáhá, když čteme blízká data nebo je stihneme znovu použít
+            \item Kompaktní váhy snižují množství přenesených dat. Rychlost záleží i na tom, jak je runtime zpracuje.
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Dvě různé cache}
+        Hardware cache drží data blízko výpočetních jednotek. KV cache uchovává mezivýsledky modelu.
+    \end{block}
+    \begin{block}{Co kdybychom použili jen část vah?}
+        U \textbf{Mixture of Experts} (MoE) vybírá router pro každý token jen některé experty. Šetříme výpočet, ale v paměti obvykle potřebujeme všechny experty.
+    \end{block}
+\end{frame}
+
+\section{LLM a nástroje}
+
+\begin{frame}{Kdy a kde si můžeme vyzkoušet hry ostatních týmů?}
+    Útoky řízku si model mohl vymyslet. Čas a místnost pro \textbf{playtest} máme v programu game jamu v souboru \texttt{demos/llm/schedule.json}.
+    \begin{block}{Tool calling}
+        \begin{enumerate}
+            \item Aplikace pošle modelu otázku a popis funkce \texttt{get\_event}
+            \item Model navrhne volání funkce a její argumenty
+            \item Aplikace ověří argumenty a zavolá náš kód
+            \item Výsledek přidá do kontextu a požádá model o odpověď
+        \end{enumerate}
+    \end{block}
+    \pause
+    \begin{block}{Co má aplikace pod kontrolou?}
+        Seznam nástrojů, oprávnění i to, jestli se volání skutečně provede.
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - API a nástroj}
+    \begin{block}{Jak modelu popíšeme funkci? (\texttt{demos/llm/tool.json}, výřez)}
+\begin{verbatim}
+{
+  "name": "get_event",
+  "description": "Look up the time and room ...",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "id": {"type":"string", "enum":["playtest","finals"]}
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  }
+}
+\end{verbatim}
+        JSON Schema popisuje, jaké argumenty funkce očekává. Popis funkce vysvětluje modelu, kdy ji použít.
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - volání nástroje přes API}
+    \begin{block}{Přidáme pole tools do requestu}
+\begin{verbatim}
+jq -n --slurpfile tool demos/llm/tool.json \
+  --rawfile prompt demos/llm/event-prompt.txt '{
+    model: "qwen3:4b-q4_K_M",
+    messages: [{role:"user", content:$prompt}],
+    tools: [{type:"function", function:$tool[0]}],
+    stream: false, think: false,
+    options: {temperature:0, seed:42,
+              num_ctx:4096, num_predict:180}
+  }' | curl http://127.0.0.1:11434/api/chat \
+    -H 'Content-Type: application/json' -d @-
+\end{verbatim}
+    \end{block}
+    \begin{block}{Kdo teď otevře soubor s programem?}
+        \begin{itemize}
+            \item První odpověď od modelu - \texttt{tool\_calls}
+            \item Naše funkce načte data podle argumentu \texttt{id} ze \texttt{schedule.json}
+            \item Zkusíme to ručně: \texttt{jq '.playtest' demos/llm/schedule.json}
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - výsledek nástroje v kontextu}
+    \begin{block}{Co přidáme do messages po prvním requestu?}
+\begin{verbatim}
+{"role":"assistant", "content":"", "tool_calls":[
+  {"function":{"name":"get_event",
+               "arguments":{"id":"playtest"}}}
+]},
+{"role":"tool", "tool_name":"get_event",
+ "content":"{\"title\":\"Playtest\",\"time\":\"14:20\",\"room\":\"B-12\"}"}
+\end{verbatim}
+    \end{block}
+    Původní otázku, žádost o volání funkce a její výsledek pošleme společně v dalším requestu. Model z nich sestaví odpověď.
+    \par\medskip
+    Celá výměna zpráv: \texttt{python3 demos/llm/demo.py tools}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - Pi harness}
+    \textbf{Pi} je \textit{agent harness}. Řídí výměnu zpráv mezi modelem a nástroji.
+    \begin{block}{Připojení k Ollamě (\texttt{demos/llm/models.json}, výřez)}
+\begin{verbatim}
+"ollama": {
+  "baseUrl": "http://127.0.0.1:11434/v1",
+  "api": "openai-completions",
+  "apiKey": "ollama",
+  "models": [{
+    "id": "qwen3:4b-q4_K_M",
+    "contextWindow": 4096, "maxTokens": 256,
+    "samplingParams": {"temperature": 0}
+  }]
+}
+\end{verbatim}
+    \end{block}
+    \begin{block}{Co nastaví spouštěcí skript?}
+\begin{verbatim}
+--provider ollama --model qwen3:4b-q4_K_M
+--extension event.ts --tools get_event --thinking off
+\end{verbatim}
+        Spustíme přes \texttt{bash demos/llm/pi.sh}.
+    \end{block}
+    \small Implementace nástroje: \texttt{demos/llm/event.ts}
+\end{frame}
+
+\section{Diffusion}
+
+\begin{frame}[fragile]{Od textu k obrázkům}
+    \begin{block}{Jak uvolníme paměť pro ComfyUI?}
+\begin{verbatim}
+ollama ps            # vypíše modely načtené v paměti
+ollama stop <model>  # zastaví model a uvolní paměť
+\end{verbatim}
+        Za \texttt{<model>} dosadíme název ze sloupce \texttt{NAME}. Server Ollamy může běžet dál.
+    \end{block}
+    \begin{block}{Jak spustíme ComfyUI?}
+        Před prvním spuštěním stáhneme ComfyUI a modely přes \texttt{./demos/comfy/setup.sh}. Pak už stačí v \texttt{nix develop} spustit
+\begin{verbatim}
+./demos/comfy/run.sh
+\end{verbatim}
+        V prohlížeči otevřeme \url{http://127.0.0.1:8188}.
+    \end{block}
+\end{frame}
+
+\begin{frame}{Diffusion - od šumu k obrázku}
+    \begin{block}{Training}
+        K datům přidáváme šum. Model se z příkladů učí, jak šum v jednotlivých krocích odhadovat.
+    \end{block}
+    \begin{center}
+        \foreach \amount in {0,0.4,0.75,1}{%
+            \begin{tikzpicture}[inner sep=0pt]
+                \node {\includegraphics[width=.21\linewidth]{demos/comfy/input/boss.png}};
+                \node[opacity=\amount] {\includegraphics[trim=459bp 0 0 0,clip,width=.21\linewidth]{figures/diffusion.png}};
+            \end{tikzpicture}%
+        }
+
+        \small Schéma trénování zleva doprava - přidáváme šum
+    \end{center}
+    \pause
+    \begin{block}{Inference}
+        Začneme šumem a v několika krocích ho odstraňujeme. \textbf{Prompt} pomáhá určit, jaký obrázek má vzniknout.
+    \end{block}
+\end{frame}
+
+\begin{frame}{Latent diffusion}
+    \begin{block}{Jak z textu udělá obrázek Stable Diffusion?}
+        \begin{enumerate}
+            \item Textový encoder převede prompt na čísla, která vedou generování (\textit{conditioning})
+            \item Sampler opakovaně použije model k úpravě zašuměného \textbf{latentu}, kompaktní reprezentace obrázku
+            \item \textbf{VAE Decode} z výsledného latentu vyrobí pixely
+        \end{enumerate}
+    \end{block}
+    \pause
+    \begin{block}{Seed a steps}
+        Seed určuje počáteční náhodnost. Steps určuje počet kroků sampleru. Změnu jednoho nastavení porovnáme při stejném seedu.
+    \end{block}
+\end{frame}
+
+\section{ComfyUI workflows}
+
+\begin{frame}{ComfyUI - Text-to-image}
+    \begin{block}{Co teče mezi nody?}
+        \begin{enumerate}
+            \item \textbf{Checkpoint Loader} - model, textový encoder a VAE
+            \item \textbf{CLIP Text Encode} - z promptu udělá podmínku pro generování
+            \item \textbf{KSampler} - z počátečního šumu a podmínek vytvoří latent
+            \item \textbf{VAE Decode} a \textbf{Save Image} - pixely a výsledný PNG
+        \end{enumerate}
+    \end{block}
+    \begin{block}{Demo - jak vypadá radioaktivní řízek?}
+        \begin{itemize}
+            \item Prompt začíná slovy \textit{Angry cartoon schnitzel monster, golden breaded cutlet, glowing green eyes, sharp teeth, holding a giant fork}
+            \item Checkpoint: Stable Diffusion 1.5 FP16, 512 $\times$ 512 px
+            \item KSampler: \texttt{seed = 1337}, \texttt{steps = 18}, \texttt{cfg = 7} (síla vlivu promptu)
+            \item Sampler: \texttt{euler}, scheduler: \texttt{normal}, \texttt{denoise = 1.0}
+        \end{itemize}
+    \end{block}
+    \small\texttt{demos/comfy/workflows/01-text-to-image.json}
+\end{frame}
+
+\begin{frame}{ControlNet - ve které ruce bude vidlička?}
+    \begin{columns}[T,onlytextwidth]
+        \column{.62\textwidth}
+        \begin{block}{Demo - workflow 02}
+            \begin{itemize}
+                \item \textbf{Canny} udělá mapu hran z náčrtu
+                \item \textbf{ControlNet} přidá k textu další podmínku - kde mají být tvary
+                \item Stejný prompt a seed jako předtím. Je vidlička vpravo jako na náčrtu?
+                \item Canny: prahy 0.12 a 0.28
+                \item ControlNet: \texttt{strength = 0.85}, \texttt{start = 0}, \texttt{end = 0.85}. Zkusíme sílu 0.
+            \end{itemize}
+        \end{block}
+        \column{.34\textwidth}
+        \includegraphics[width=\linewidth]{demos/comfy/input/boss.png}
+    \end{columns}
+    \smallskip\small\texttt{demos/comfy/workflows/02-controlnet.json}
+\end{frame}
+
+\begin{frame}{Image-to-image - upravíme výchozí obrázek}
+    \begin{block}{Co když chceme zachovat i barvy řízku?}
+        \begin{itemize}
+            \item \textbf{VAE Encode} převede výchozí obrázek na latent
+            \item KSampler přidá šum a pokračuje v generování podle promptu
+            \item \textbf{Denoise} řídí, jak daleko se při úpravě můžeme dostat od vstupu
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Demo - workflow 03}
+        K promptu přidáme \textit{Watercolor painting}. Zkusíme \texttt{denoise = 0.35} a \texttt{0.60}. Co se zachovalo a co se změnilo?
+    \end{block}
+    \small\texttt{demos/comfy/workflows/03-image-to-image.json}
+\end{frame}
+
+\begin{frame}{LoRA - zkusíme pixel art}
+    \begin{block}{Low-Rank Adaptation}
+        \begin{itemize}
+            \item Při trénování adaptéru zůstanou základní váhy beze změny
+            \item Učíme malé matice, které dohromady popíšou změnu části vah
+            \item Při inference můžeme adaptér připojit a nastavit jeho sílu
+            \item Adaptér musí být kompatibilní se základním modelem
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Demo - workflow 04}
+        Vrátíme se k text-to-image a přidáme \textbf{LoRA Loader} s adaptérem PixelArt Redmond. V obou verzích necháme stejný seed a v promptu \textit{pixel art, PixArFK}. Změníme \texttt{strength\_model} i \texttt{strength\_clip} z 0 na 0.95.
+    \end{block}
+    \small\texttt{demos/comfy/workflows/04-lora.json}
+\end{frame}
+
+\begin{frame}{Co když zítra vyměníme řízek za knedlík?}
+    \begin{center}
+        \begin{tabular}{ll}
+            \toprule
+            Co chceme změnit? & Kam sáhneme? \\
+            \midrule
+            Chat pořád mluví o řízku & Historie v \texttt{messages} \\
+            Hlášky se opakují & Temperature a seed \\
+            Model se nevejde do paměti & Kvantizace, velikost kontextu \\
+            Playtest se přesunul & Program, který čte \texttt{get\_event} \\
+            \midrule
+            Místo řízku chceme knedlík & Prompt a případně náčrt \\
+            Vidlička má zůstat vpravo & ControlNet \\
+            Chceme zachovat i barvy & Image-to-image a denoise \\
+            Chceme pixel art & LoRA \\
+            \bottomrule
+        \end{tabular}
+    \end{center}
+\end{frame}
+
+\begin{frame}{Otázky?}
+    \begin{block}{Odkazy}
+        \begin{itemize}
+            \item \href{https://docs.ollama.com/api/chat}{Ollama Chat API} a \href{https://docs.ollama.com/capabilities/tool-calling}{tool calling}
+            \item \href{https://github.com/earendil-works/pi}{Pi harness}
+            \item \href{https://docs.comfy.org/}{ComfyUI} a \href{https://arxiv.org/abs/2112.10752}{Latent Diffusion}
+            \item \href{https://arxiv.org/abs/2302.05543}{ControlNet}, \href{https://arxiv.org/abs/2106.09685}{LoRA} a \href{https://arxiv.org/abs/2101.03961}{Switch Transformers (MoE)}
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\appendix
+\section{Bonusový materiál}
+
+\begin{frame}{Bonusový materiál}
+    \begin{enumerate}
+        \item \hyperlink{training}{Jak se model učí?}
+        \item \hyperlink{moe}{Musíme pro každý token přečíst všechny váhy? (MoE)}
+        \item \hyperlink{diffusion-text}{Můžeme pomocí diffusion generovat i text?}
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}[label=training]{Kde se vzaly naučené váhy?}
+    \begin{block}{Vrátíme se k tomu, co z bosse vypadne}
+        Máme čtyři záznamy ze hry. Třikrát vypadla mince, jednou vidlička.
+        \begin{center}
+            \begin{tabular}{lll}
+                \toprule
+                Vstup & Další token & Kolikrát? \\
+                \midrule
+                \texttt{The boss drops} & \texttt{coin} & 3 \\
+                \texttt{The boss drops} & \texttt{fork} & 1 \\
+                \bottomrule
+            \end{tabular}
+        \end{center}
+        Pro náš malý model existují jen dvě možné odpovědi. Jakou pravděpodobnost by měl přiřadit minci?
+    \end{block}
+    \pause
+    \begin{block}{Jak poznáme, že se model zlepšil?}
+        Pro každý příklad změříme chybu (\textbf{loss}). Čím menší pravděpodobnost model přiřadil skutečnému tokenu, tím větší je chyba. U \textbf{cross-entropy} je to $-\ln p(\text{skutečný token})$. Chceme snížit průměrnou chybu na všech čtyřech příkladech.
+    \end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Demo - natrénujeme model s jednou váhou}
+    \begin{block}{Jak upravíme váhu $w$?}
+        Funkce \textbf{sigmoid} převede $w$ na pravděpodobnost mince $p$. Pro náš model a průměrnou cross-entropy je derivace chyby podle $w$ (\textbf{gradient}) rovna $p$ minus podíl mincí v datech.
+\begin{verbatim}
+from math import exp
+drops = ["coin", "coin", "coin", "fork"]
+target = drops.count("coin") / len(drops)
+w = 0.0
+learning_rate = 1.0
+
+for step in range(20):
+    p = 1 / (1 + exp(-w))
+    gradient = p - target
+    w -= learning_rate * gradient
+\end{verbatim}
+        V prvním kroku je $p = 0{,}5$. Odečteme $0{,}5 - 0{,}75$, takže $w$ vzroste z 0 na $0{,}25$. Další odhad už je 56{,}2\,\%. Velikost kroku řídí \textbf{learning rate}.
+    \end{block}
+    \texttt{python3 demos/llm/train.py} \quad Co když dvě mince nahradíme vidličkami?
+\end{frame}
+
+\begin{frame}{Jak bychom naučili model psát hlášky pro naši hru?}
+    \begin{block}{Co se změní u transformeru?}
+        \begin{itemize}
+            \item Náš model umí jen jeden poměr. Transformer počítá pravděpodobnosti pro celý slovník podle toho, co jsme mu napsali
+            \item Při \textbf{pre-trainingu} vezmeme text a na každé pozici necháme model předpovědět následující token
+            \item Pomocí \textbf{backpropagation} spočítáme gradienty pro všechny trénované váhy. \textbf{Optimizer} podle nich váhy upraví
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Fine-tuning - začneme s hotovým modelem}
+        \begin{enumerate}
+            \item Připravíme dvojice situace a hlášky, třeba \textit{Boss at 1 HP} $\rightarrow$ \textit{I didn't hear no dinner bell!}
+            \item Část situací odložíme stranou. Na zbytku trénujeme třeba jen matice adaptéru \textbf{LoRA}. Princip známe z ComfyUI
+            \item Na odložených situacích porovnáme odpovědi s adaptérem a bez něj. Sedí hlášky k situaci? Neopakuje model pořád stejný vtip?
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+\begin{frame}[label=moe]{MoE - Mixture of Experts}
+    \begin{block}{Musíme pro každý token přečíst všechny váhy?}
+        \begin{itemize}
+            \item Qwen3 4B používá pro každý token stejné bloky vah (dense). MoE má na výběr různé bloky - \textbf{experts}
+            \item \textbf{Router} pro každý token vybere jen některé z nich
+            \item Například 2 z 8 expertů ve vrstvě a k tomu sdílené části modelu
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Active vs total parameters}
+        \begin{itemize}
+            \item Pro jeden token použijeme jen část celkových parametrů
+            \item Váhy ostatních expertů musí být dostupné pro další tokeny
+            \item MoE může ušetřit výpočet. Paměťový rozpočet pořád počítáme podle celého modelu a způsobu jeho uložení.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}[label=diffusion-text]{Diffusion pro text?}
+    \begin{block}{Autoregressive vs diffusion}
+        \begin{itemize}
+            \item Qwen v demu doplňuje text zleva doprava - po jednom tokenu
+            \item U textové diffusion může model v jednom kroku zpřesňovat více pozic v bloku
+            \item Pozice v rozpracovaném bloku se mohou ještě měnit
+        \end{itemize}
+    \end{block}
+    \pause
+    \begin{block}{Mercury od Inception}
+        \begin{itemize}
+            \item \href{https://www.inceptionlabs.ai/blog/introducing-inception-api}{Ukázka Diffusing Mode} - sledujte mezistavy bloku
+            \item Inception tento režim ukázal u Mercury Coder Small. Mercury je v této ukázce cloudová služba.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+
+\begin{frame}{Jak vzniká text?}
+    \begin{block}{Zleva doprava}
+        \ttfamily
+        The boss \only<1>{\dots}\only<2->{is a }\only<2>{\dots}\only<3->{radioactive }\only<3>{\dots}\only<4->{schnitzel.}
+    \end{block}
+    \begin{block}{Zpřesňování bloku}
+        \ttfamily
+        \only<1>{\dots\quad\dots\quad\dots\quad\dots}
+        \only<2>{The boss \dots\quad giant \dots}
+        \only<3>{The boss is a radioactive \dots}
+        \only<4->{The boss is a radioactive schnitzel.}
+    \end{block}
+    \small Schematická ukázka. Slova zastupují tokeny.
+\end{frame}
+
+\end{document}

@@ -1,0 +1,12 @@
+{
+  "playtest": {
+    "title": "Playtest",
+    "time": "14:20",
+    "room": "B-12"
+  },
+  "finals": {
+    "title": "Finals",
+    "time": "15:10",
+    "room": "C-07"
+  }
+}

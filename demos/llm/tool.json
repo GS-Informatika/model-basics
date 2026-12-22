@@ -1,0 +1,15 @@
+{
+  "name": "get_event",
+  "description": "Look up the time and room of a school game jam event. Use playtest to try other teams’ games and finals for the awards.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "enum": ["playtest", "finals"]
+      }
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  }
+}
